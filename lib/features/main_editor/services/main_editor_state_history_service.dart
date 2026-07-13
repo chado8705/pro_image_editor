@@ -91,16 +91,23 @@ class MainEditorStateHistoryService {
   }
 
   /// Exports the current state history.
+  ///
+  /// [stateHistoryOverride] and [editorPositionOverride] let the caller
+  /// export an augmented view of the history (e.g. with an open paint
+  /// editor's uncommitted strokes appended) without mutating the real
+  /// [stateManager] state.
   ExportStateHistory exportStateHistory({
     ExportEditorConfigs configs = const ExportEditorConfigs(),
     required BuildContext context,
     required ImageInfos imageInfos,
+    List<EditorStateHistory>? stateHistoryOverride,
+    int? editorPositionOverride,
   }) {
     return ExportStateHistory(
       editorConfigs: this.configs,
-      stateHistory: stateManager.stateHistory,
+      stateHistory: stateHistoryOverride ?? stateManager.stateHistory,
       imageInfos: imageInfos,
-      editorPosition: stateManager.historyPointer,
+      editorPosition: editorPositionOverride ?? stateManager.historyPointer,
       configs: configs,
       contentRecorderCtrl: controllers.screenshot,
       context: context,

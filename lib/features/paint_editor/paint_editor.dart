@@ -670,41 +670,9 @@ class PaintEditorState extends State<PaintEditor>
         }
       },
       onCloseWithValue: () {
-        if (!canUndo) return Navigator.pop(context);
-        final scale = _layerStackTransformHelper.scale;
-
-        // Build a map for O(1) lookup instead of O(N) indexWhere. Collect the
-        // erased offsets of every stroke so a merged (multi-stroke) layer is
-        // compared across all its items, not just the first.
-        List<ErasedOffset> allErased(PaintLayer layer) => [
-          for (final item in layer.items) ...item.erasedOffsets,
-        ];
-
-        final originalErasedMap = <String, List<ErasedOffset>>{};
-        for (final layer
-            in (widget.initConfigs.layers ?? []).whereType<PaintLayer>()) {
-          originalErasedMap[layer.id] = allErased(layer);
-        }
-
-        final newLayers = activeHistory.layers.whereType<PaintLayer>().where((
-          layer,
-        ) {
-          final originalErased = originalErasedMap[layer.id];
-          if (originalErased == null) return true;
-          return !listEquals(originalErased, allErased(layer));
-        });
-
-        final transformedLayers = newLayers.map((layer) {
-          return layer
-            ..offset *= scale
-            ..scale *= scale;
-        }).toList();
-        Navigator.of(context).pop(
-          PaintEditorResponse(
-            layers: transformedLayers,
-            removedLayers: activeHistory.removedLayers,
-          ),
-        );
+        final response = buildLiveResponse();
+        if (response == null) return Navigator.pop(context);
+        Navigator.of(context).pop(response);
       },
       blur: appliedBlurFactor,
       matrixFilterList: appliedFilters,
@@ -714,6 +682,53 @@ class PaintEditorState extends State<PaintEditor>
       transform: initialTransformConfigs,
     );
     paintEditorCallbacks?.handleDone();
+  }
+
+  /// Builds the [PaintEditorResponse] that tapping "done" would return right
+  /// now, WITHOUT closing the editor: the new and changed layers, transformed
+  /// into main-editor coordinates. Returns `null` when there is nothing to
+  /// commit.
+  ///
+  /// The layers are id-preserving COPIES, so the live canvas is never
+  /// mutated. This is the seam that lets the main editor's
+  /// `exportStateHistory` include in-progress (uncommitted) strokes — an
+  /// autosave taken while the user is still drawing must not lose them.
+  PaintEditorResponse? buildLiveResponse() {
+    if (!canUndo) return null;
+    final scale = _layerStackTransformHelper.scale;
+
+    // Build a map for O(1) lookup instead of O(N) indexWhere. Collect the
+    // erased offsets of every stroke so a merged (multi-stroke) layer is
+    // compared across all its items, not just the first.
+    List<ErasedOffset> allErased(PaintLayer layer) => [
+      for (final item in layer.items) ...item.erasedOffsets,
+    ];
+
+    final originalErasedMap = <String, List<ErasedOffset>>{};
+    for (final layer
+        in (widget.initConfigs.layers ?? []).whereType<PaintLayer>()) {
+      originalErasedMap[layer.id] = allErased(layer);
+    }
+
+    final newLayers = activeHistory.layers.whereType<PaintLayer>().where((
+      layer,
+    ) {
+      final originalErased = originalErasedMap[layer.id];
+      if (originalErased == null) return true;
+      return !listEquals(originalErased, allErased(layer));
+    });
+
+    final copyManager = LayerCopyManager();
+    final transformedLayers = newLayers.map((layer) {
+      return copyManager.copyLayer(layer) as PaintLayer
+        ..offset *= scale
+        ..scale *= scale;
+    }).toList();
+
+    return PaintEditorResponse(
+      layers: transformedLayers,
+      removedLayers: [...activeHistory.removedLayers],
+    );
   }
 
   /// Adds a painted model as a new layer to the editor.
@@ -1209,6 +1224,10 @@ class PaintEditorState extends State<PaintEditor>
           stateHistory.removeLast();
           return;
         }
+        // An erase that removed something is a completed canvas change —
+        // surface it through the same public signal as a finished stroke so
+        // listeners (e.g. an autosave) never miss an ink modification.
+        paintEditorCallbacks?.handleDrawingDone();
         WidgetsBinding.instance.addPostFrameCallback((_) async {
           takeScreenshot();
         });

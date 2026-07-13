@@ -89,6 +89,7 @@ class PaintEditorConfigs extends ZoomConfigs
     this.widgets = const PaintEditorWidgets(),
     this.customPathBuilders = const {},
     this.canPaintWithKind,
+    this.commitStrokesOnClose = false,
   }) : assert(
          maxScale >= minScale,
          'maxScale must be greater than or equal to minScale',
@@ -315,6 +316,16 @@ class PaintEditorConfigs extends ZoomConfigs
   /// `null` (default): every device kind paints — the previous behavior.
   final bool Function(PointerDeviceKind kind)? canPaintWithKind;
 
+  /// Whether closing the paint editor WITHOUT tapping done (the close
+  /// button or a back gesture) commits the drawn strokes instead of
+  /// discarding them.
+  ///
+  /// The default (`false`) keeps the classic editor semantics: close means
+  /// cancel. Set `true` for handwriting/annotation apps where leaving the
+  /// paint tool must never throw work away — deliberate removal stays
+  /// available through undo.
+  final bool commitStrokesOnClose;
+
   /// Creates a copy of this `PaintEditorConfigs` object with the given fields
   /// replaced with new values.
   ///
@@ -365,6 +376,7 @@ class PaintEditorConfigs extends ZoomConfigs
     double? dashDotLineWidthFactor,
     Map<PaintMode, CustomPathBuilderFactory>? customPathBuilders,
     bool Function(PointerDeviceKind kind)? canPaintWithKind,
+    bool? commitStrokesOnClose,
   }) {
     return PaintEditorConfigs(
       layerFractionalOffset:
@@ -421,6 +433,7 @@ class PaintEditorConfigs extends ZoomConfigs
           dashDotLineWidthFactor ?? this.dashDotLineWidthFactor,
       customPathBuilders: customPathBuilders ?? this.customPathBuilders,
       canPaintWithKind: canPaintWithKind ?? this.canPaintWithKind,
+      commitStrokesOnClose: commitStrokesOnClose ?? this.commitStrokesOnClose,
     );
   }
 }

@@ -1941,6 +1941,15 @@ class ProImageEditorState extends State<ProImageEditor>
       duration: const Duration(milliseconds: 150),
     );
 
+    // A null result means the editor was closed without done (close button
+    // or back gesture). With [PaintEditorConfigs.commitStrokesOnClose] the
+    // drawn strokes are committed anyway — leaving the paint tool must not
+    // discard work. The state is still alive during the pop transition, so
+    // the live response can be read here.
+    if (result == null && paintEditorConfigs.commitStrokesOnClose) {
+      result = paintEditor.currentState?.buildLiveResponse();
+    }
+
     if (result == null) return;
 
     // Deep-copy active layers ONCE, then build history entries incrementally.
@@ -2960,10 +2969,45 @@ class ProImageEditorState extends State<ProImageEditor>
     if (_imageInfos == null) throw ArgumentError('Failed to decode the image');
     if (!mounted) throw ArgumentError('Context unmounted');
 
+    // If the paint editor is open with uncommitted strokes, export them as
+    // the current entry: an export taken mid-drawing must reflect what is on
+    // screen, or an autosave-and-restore silently loses the open session's
+    // ink. The merge mirrors [openPaintEditor]'s commit (id-keyed replace);
+    // everything works on copies, so the real history is untouched.
+    final liveResponse = paintEditor.currentState?.buildLiveResponse();
+    List<EditorStateHistory>? historyOverride;
+    int? positionOverride;
+    if (liveResponse != null &&
+        (liveResponse.layers.isNotEmpty ||
+            liveResponse.removedLayers.isNotEmpty)) {
+      final merged = _layerCopyManager.copyLayerList(activeLayers);
+      for (final layer in liveResponse.layers) {
+        final oldIndex = merged.indexWhere((el) => el.id == layer.id);
+        if (oldIndex >= 0) merged.removeAt(oldIndex);
+        merged.add(layer);
+      }
+      for (final removed in liveResponse.removedLayers) {
+        merged.removeWhere((el) => el.id == removed.id);
+      }
+      final pointer = stateManager.historyPointer;
+      historyOverride = [
+        ...stateManager.stateHistory.take(pointer + 1),
+        EditorStateHistory(
+          layers: merged,
+          filters: stateManager.activeFilters,
+          tuneAdjustments: stateManager.activeTuneAdjustments,
+          meta: stateManager.activeMeta,
+        ),
+      ];
+      positionOverride = pointer + 1;
+    }
+
     return _stateHistoryService.exportStateHistory(
       imageInfos: _imageInfos!,
       configs: configs,
       context: context,
+      stateHistoryOverride: historyOverride,
+      editorPositionOverride: positionOverride,
     );
   }
 
