@@ -126,6 +126,13 @@ class PaintCanvasState extends State<PaintCanvas> {
   /// pinch-to-zoom gestures.
   int _activePointerCount = 0;
 
+  /// Pointer ids admitted by [PaintEditorConfigs.canPaintWithKind].
+  ///
+  /// A rejected pointer must be invisible to every handler — if it counted
+  /// toward [_activePointerCount], a palm landing before a stylus would be
+  /// read as multi-touch and lock the stylus out.
+  final Set<int> _acceptedPointers = {};
+
   /// Tracks whether the current gesture started as a multi-touch gesture.
   /// Used to prevent drawing when the user is performing a pinch-to-zoom.
   bool _isMultiTouch = false;
@@ -163,6 +170,10 @@ class PaintCanvasState extends State<PaintCanvas> {
   /// to eliminate gesture disambiguation delays, significantly reducing drawing
   /// latency on devices like iPad with Apple Pencil.
   void _onPointerDown(PointerDownEvent event) {
+    final canPaintWithKind = widget.paintEditorConfigs.canPaintWithKind;
+    if (canPaintWithKind != null && !canPaintWithKind(event.kind)) return;
+    _acceptedPointers.add(event.pointer);
+
     _activePointerCount++;
     if (_activePointerCount > 1) {
       // Multi-touch detected - disable drawing to allow pinch-to-zoom
@@ -207,6 +218,8 @@ class PaintCanvasState extends State<PaintCanvas> {
   /// This provides immediate response to pointer movement without the
   /// gesture disambiguation delay that occurs with [GestureDetector].
   void _onPointerMove(PointerMoveEvent event) {
+    if (!_acceptedPointers.contains(event.pointer)) return;
+
     // Skip if multi-touch gesture is active (pinch-to-zoom)
     if (_isMultiTouch || _activePointerCount > 1) return;
 
@@ -241,6 +254,8 @@ class PaintCanvasState extends State<PaintCanvas> {
 
   /// Handles the pointer up event to finalize drawing.
   void _onPointerUp(PointerUpEvent event) {
+    if (!_acceptedPointers.remove(event.pointer)) return;
+
     _activePointerCount = max(0, _activePointerCount - 1);
 
     // If this was part of a multi-touch gesture, reset and return
@@ -298,6 +313,8 @@ class PaintCanvasState extends State<PaintCanvas> {
 
   /// Handles the pointer cancel event to clean up state.
   void _onPointerCancel(PointerCancelEvent event) {
+    if (!_acceptedPointers.remove(event.pointer)) return;
+
     _activePointerCount = max(0, _activePointerCount - 1);
     _pointerDownPosition = null;
 

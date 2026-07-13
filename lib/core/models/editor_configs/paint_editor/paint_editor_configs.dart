@@ -1,3 +1,5 @@
+import 'dart:ui' show PointerDeviceKind;
+
 import 'package:flutter/widgets.dart';
 
 import '/features/paint_editor/enums/paint_editor_enum.dart';
@@ -86,6 +88,7 @@ class PaintEditorConfigs extends ZoomConfigs
     this.icons = const PaintEditorIcons(),
     this.widgets = const PaintEditorWidgets(),
     this.customPathBuilders = const {},
+    this.canPaintWithKind,
   }) : assert(
          maxScale >= minScale,
          'maxScale must be greater than or equal to minScale',
@@ -296,6 +299,22 @@ class PaintEditorConfigs extends ZoomConfigs
   /// ```
   final Map<PaintMode, CustomPathBuilderFactory> customPathBuilders;
 
+  /// Decides whether a pointer of the given [PointerDeviceKind] may interact
+  /// with the paint canvas (draw, erase, tap).
+  ///
+  /// Return `false` to make that pointer invisible to the canvas: it draws
+  /// nothing, does not count toward multi-touch detection, and cannot block
+  /// another device — e.g. a resting palm ([PointerDeviceKind.touch]) must
+  /// not latch the canvas and lock out a stylus that lands after it. Events
+  /// still propagate to parent widgets, so zoom/pan gestures are unaffected.
+  ///
+  /// A callback (rather than a fixed set) so apps can change the policy
+  /// dynamically — e.g. allow finger drawing until a stylus is first seen
+  /// on the device — without rebuilding the editor.
+  ///
+  /// `null` (default): every device kind paints — the previous behavior.
+  final bool Function(PointerDeviceKind kind)? canPaintWithKind;
+
   /// Creates a copy of this `PaintEditorConfigs` object with the given fields
   /// replaced with new values.
   ///
@@ -345,6 +364,7 @@ class PaintEditorConfigs extends ZoomConfigs
     double? dashDotLineSpacingFactor,
     double? dashDotLineWidthFactor,
     Map<PaintMode, CustomPathBuilderFactory>? customPathBuilders,
+    bool Function(PointerDeviceKind kind)? canPaintWithKind,
   }) {
     return PaintEditorConfigs(
       layerFractionalOffset:
@@ -400,6 +420,7 @@ class PaintEditorConfigs extends ZoomConfigs
       dashDotLineWidthFactor:
           dashDotLineWidthFactor ?? this.dashDotLineWidthFactor,
       customPathBuilders: customPathBuilders ?? this.customPathBuilders,
+      canPaintWithKind: canPaintWithKind ?? this.canPaintWithKind,
     );
   }
 }
