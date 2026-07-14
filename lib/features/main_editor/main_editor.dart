@@ -2743,6 +2743,20 @@ class ProImageEditorState extends State<ProImageEditor>
     });
   }
 
+  /// Pops the currently open sub-editor, honoring
+  /// [MainEditorConfigs.enableSubEditorPage]: sub-editors then live on the
+  /// editor's INTERNAL navigator, and popping the nearest-ancestor
+  /// navigator instead would dismiss the HOST APP's route (the editor's
+  /// whole screen) while the sub-editor stayed open. Pinned by
+  /// `capture_pops_sub_editor_test.dart`.
+  void _popSubEditor() {
+    if (mainEditorConfigs.enableSubEditorPage) {
+      _navigatorKey.currentState?.pop();
+    } else {
+      Navigator.pop(context);
+    }
+  }
+
   /// Captures the final editor image.
   ///
   /// This method generates the final image of the editor content, taking
@@ -2756,7 +2770,7 @@ class ProImageEditorState extends State<ProImageEditor>
   /// Returns an empty [Uint8List] if the screenshot capture fails.
   Future<Uint8List> captureEditorImage() async {
     if (isSubEditorOpen) {
-      Navigator.pop(context);
+      _popSubEditor();
       if (!_pageOpenCompleter.isCompleted) await _pageOpenCompleter.future;
       if (!mounted) return Uint8List.fromList([]);
     }
@@ -2819,7 +2833,7 @@ class ProImageEditorState extends State<ProImageEditor>
     ui.ImageByteFormat format = ui.ImageByteFormat.png,
   }) async {
     if (isSubEditorOpen) {
-      Navigator.pop(context);
+      _popSubEditor();
       if (!_pageOpenCompleter.isCompleted) await _pageOpenCompleter.future;
       if (!mounted) return <ExportedLayer>[];
     }
