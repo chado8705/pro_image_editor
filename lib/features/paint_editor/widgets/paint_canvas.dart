@@ -380,9 +380,35 @@ class PaintCanvasState extends State<PaintCanvas> {
           -rotation,
         );
 
+        // Only record the erase on layers the eraser can actually touch:
+        // an erase circle outside a layer's bounds changes nothing
+        // visually, but recording it costs forever — every ErasedOffset is
+        // serialized, re-compared and re-painted on every frame, and a
+        // single record flips the whole layer onto the saveLayer path.
+        // Without this check one erase drag stamps records onto EVERY
+        // stroke on the page.
+        final double maxStrokeWidth = paintLayer.items
+            .fold<double>(0, (m, it) => max(m, it.strokeWidth));
+        final double margin = widget.eraserRadius + maxStrokeWidth;
+        final Rect reachable = Rect.fromLTWH(
+          -margin,
+          -margin,
+          scaledRawSize.width + 2 * margin,
+          scaledRawSize.height + 2 * margin,
+        );
+        if (!reachable.contains(rotatedPosition)) continue;
+
+        // Item-raw coordinates are displayed at stackScale * layerScale
+        // (the painter's single `scale` factor — the same combined factor
+        // the full-stroke hit test below passes), so BOTH the position and
+        // the radius convert by it. Dividing by layerScale alone left a
+        // stackScale error: invisible in stock layouts (stackScale 1.0),
+        // but once a host app's main and paint screens differ in body
+        // size, every partial erase landed displaced from the cursor.
+        final double displayToItem = stackScale * layerScale;
         final erased = ErasedOffset(
-          offset: rotatedPosition / layerScale,
-          radius: widget.eraserRadius,
+          offset: rotatedPosition / displayToItem,
+          radius: widget.eraserRadius / displayToItem,
         );
 
         // Erase across every stroke of the layer, not just the first. A merged
