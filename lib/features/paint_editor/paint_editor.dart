@@ -685,17 +685,26 @@ class PaintEditorState extends State<PaintEditor>
   }
 
   /// Builds the [PaintEditorResponse] that tapping "done" would return right
-  /// now, WITHOUT closing the editor: the new and changed layers, transformed
-  /// into main-editor coordinates. Returns `null` when there is nothing to
-  /// commit.
+  /// now, WITHOUT closing the editor: the new and changed layers. Returns
+  /// `null` when there is nothing to commit.
   ///
   /// The layers are id-preserving COPIES, so the live canvas is never
   /// mutated. This is the seam that lets the main editor's
   /// `exportStateHistory` include in-progress (uncommitted) strokes — an
   /// autosave taken while the user is still drawing must not lose them.
+  ///
+  /// Coordinate space: layers in this editor's history are ALREADY stored in
+  /// main-editor coordinates (`_transformPaintedModelToLayer` divides by the
+  /// body-size fit scale at creation; the LayerStack multiplies it back for
+  /// display only), so the export passes offset/scale through UNCHANGED.
+  /// The inherited done-path code multiplied both by the fit scale a second
+  /// time — a no-op in stock layouts where both screens share the same
+  /// chrome (fit scale 1.0), but every committed stroke came back enlarged
+  /// and displaced once the host app's main screen and paint screen differed
+  /// in body size (found on real hardware; pinned by
+  /// `paint_editor_live_response_test.dart`).
   PaintEditorResponse? buildLiveResponse() {
     if (!canUndo) return null;
-    final scale = _layerStackTransformHelper.scale;
 
     // Build a map for O(1) lookup instead of O(N) indexWhere. Collect the
     // erased offsets of every stroke so a merged (multi-stroke) layer is
@@ -719,14 +728,12 @@ class PaintEditorState extends State<PaintEditor>
     });
 
     final copyManager = LayerCopyManager();
-    final transformedLayers = newLayers.map((layer) {
-      return copyManager.copyLayer(layer) as PaintLayer
-        ..offset *= scale
-        ..scale *= scale;
-    }).toList();
+    final exportedLayers = newLayers
+        .map((layer) => copyManager.copyLayer(layer) as PaintLayer)
+        .toList();
 
     return PaintEditorResponse(
-      layers: transformedLayers,
+      layers: exportedLayers,
       removedLayers: [...activeHistory.removedLayers],
     );
   }
