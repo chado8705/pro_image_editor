@@ -764,6 +764,45 @@ class PaintEditorState extends State<PaintEditor>
     _layerStackStream.add(null);
   }
 
+  /// Replaces layers in ONE history step: every layer whose id is in
+  /// [removeIds] goes and every layer in [add] comes, so a single undo puts
+  /// back exactly what was there. (The host app turns a child's rough stroke
+  /// into a clean mark this way, and her handwriting into typed text.)
+  ///
+  /// [add] layers are in main-editor coordinates, as every layer in this
+  /// editor's history is. Removed layers that existed before this editor
+  /// opened are reported through `removedLayers`, exactly as the eraser's
+  /// whole-object mode reports them, so the main editor drops them on close.
+  /// Returns false, changing nothing, when there is nothing to do.
+  bool replaceLayers({
+    required Iterable<String> removeIds,
+    List<Layer> add = const [],
+  }) {
+    final ids = removeIds.toSet();
+    final kept = <Layer>[];
+    final removed = <Layer>[];
+    for (final layer in activeHistory.layers) {
+      (ids.contains(layer.id) ? removed : kept).add(layer);
+    }
+    if (removed.isEmpty && add.isEmpty) return false;
+
+    while (canRedo) {
+      stateHistory.removeLast();
+    }
+    stateHistory.add(
+      PaintEditorResponse(
+        layers: [...kept, ...add],
+        removedLayers: [...activeHistory.removedLayers, ...removed],
+      ),
+    );
+    historyPointer++;
+    _layerStackStream.add(null);
+    _uiAppbarStream.add(null);
+    setState(() {});
+    paintEditorCallbacks?.handleDrawingDone();
+    return true;
+  }
+
   TransformHelper get _layerStackTransformHelper {
     return TransformHelper(
       mainBodySize: getValidSizeOrDefault(mainBodySize, editorBodySize),
