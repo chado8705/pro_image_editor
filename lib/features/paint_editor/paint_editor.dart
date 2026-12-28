@@ -764,6 +764,35 @@ class PaintEditorState extends State<PaintEditor>
     _layerStackStream.add(null);
   }
 
+  /// A layer tagged `meta: {'eraseWhole': true}` is ONE thing (the host app's
+  /// clean mark on a figure): the partial eraser must not leave half of it.
+  /// When an erase has just touched such a layer, it is taken out whole, in
+  /// the SAME history step as the erase, so one undo brings it back intact.
+  /// It is reported through `removedLayers` like any removed layer.
+  void _removeWholeErased() {
+    if (historyPointer < 1) return;
+    int erased(Layer l) => l is PaintLayer
+        ? l.items.fold(0, (n, item) => n + item.erasedOffsets.length)
+        : 0;
+    final before = {
+      for (final l in stateHistory[historyPointer - 1].layers) l.id: l,
+    };
+    final gone = <Layer>[
+      for (final l in activeHistory.layers)
+        if (l.meta?['eraseWhole'] == true &&
+            erased(l) > erased(before[l.id] ?? l))
+          l,
+    ];
+    if (gone.isEmpty) return;
+    final ids = {for (final l in gone) l.id};
+    activeHistory.layers.removeWhere((l) => ids.contains(l.id));
+    activeHistory.removedLayers.addAll([
+      for (final l in gone) before[l.id] ?? l,
+    ]);
+    _layerStackStream.add(null);
+    setState(() {});
+  }
+
   /// Replaces layers in ONE history step: every layer whose id is in
   /// [removeIds] goes and every layer in [add] comes, so a single undo puts
   /// back exactly what was there. (The host app turns a child's rough stroke
@@ -1270,6 +1299,7 @@ class PaintEditorState extends State<PaintEditor>
           stateHistory.removeLast();
           return;
         }
+        _removeWholeErased();
         // An erase that removed something is a completed canvas change —
         // surface it through the same public signal as a finished stroke so
         // listeners (e.g. an autosave) never miss an ink modification.

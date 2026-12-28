@@ -206,4 +206,78 @@ void main() {
       expect((await saved.toMap()).toString(), contains('count: 4'));
     });
   });
+
+  // A layer tagged `eraseWhole` is ONE thing: the partial eraser takes it out
+  // whole, in the same step as the erase, and one undo brings it back intact.
+  // An untagged stroke under the same sweep is only nicked, as before.
+  testWidgets('pen open: the partial eraser removes a tagged layer WHOLE',
+      (tester) async {
+    await tester.runAsync(() async {
+      final key = GlobalKey<ProImageEditorState>();
+      await tester.pumpWidget(MaterialApp(
+        home: ProImageEditor.memory(
+          mockMemoryImage,
+          key: key,
+          configs: configs.copyWith(
+            paintEditor: const PaintEditorConfigs(
+              commitStrokesOnClose: true,
+              eraserMode: EraserMode.partial,
+            ),
+          ),
+          callbacks: ProImageEditorCallbacks(
+            onImageEditingComplete: (Uint8List bytes) async {},
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      final editor = key.currentState!..openPaintEditor();
+      await tester.pumpAndSettle();
+      final pen = editor.paintEditor.currentState!;
+
+      PaintLayer tall(Offset at, {Map<String, dynamic>? meta}) => PaintLayer(
+            item: PaintedModel(
+              mode: PaintMode.line,
+              offsets: const [Offset(3, 3), Offset(3, 63)],
+              erasedOffsets: const [],
+              color: Colors.black,
+              strokeWidth: 6,
+              opacity: 1,
+            ),
+            rawSize: const Size(6, 66),
+            opacity: 1,
+            offset: at,
+            meta: meta,
+          );
+      final mark = tall(const Offset(-40, 0), meta: {'eraseWhole': true});
+      final plain = tall(const Offset(40, 0));
+      pen.replaceLayers(removeIds: const [], add: [mark, plain]);
+      await tester.pump();
+      expect(pen.activeHistory.layers.length, 2);
+
+      // the eraser swept level across the middle of both
+      pen.setMode(PaintMode.eraser);
+      await tester.pump();
+      final c = tester.getCenter(find.byType(PaintEditor));
+      final g = await tester.startGesture(c + const Offset(-70, 0));
+      for (var x = -70.0; x <= 70; x += 5) {
+        await g.moveTo(c + Offset(x, 0));
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+      await g.up();
+      await tester.pump();
+
+      final left = pen.activeHistory.layers.whereType<PaintLayer>().toList();
+      expect([for (final l in left) l.id], [plain.id]); // the mark is gone, whole
+      expect(left.single.item.erasedOffsets, isNotEmpty); // the stroke is nicked
+      expect([for (final l in pen.activeHistory.removedLayers) l.id],
+          contains(mark.id));
+
+      pen.undoAction(); // ONE undo: the mark is back, with nothing rubbed out
+      await tester.pump();
+      final back = pen.activeHistory.layers
+          .whereType<PaintLayer>()
+          .firstWhere((l) => l.id == mark.id);
+      expect(back.item.erasedOffsets, isEmpty);
+    });
+  });
 }
