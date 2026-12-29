@@ -1971,9 +1971,15 @@ class ProImageEditorState extends State<ProImageEditor>
       final layer = result.layers[i];
       final oldIndex = runningLayers.indexWhere((el) => el.id == layer.id);
 
+      // The committed copy KEEPS THE LAYER'S ID. With a fresh id, a layer the
+      // pen had just committed was not found by the id-keyed merge of an
+      // export taken while the pen's state was still alive (the pop
+      // transition, or a reopened pen), and the export held it twice: once as
+      // the committed copy and once as the pen's own layer.
       final duplicatedLayer = _layerCopyManager.duplicateLayer(
         layer,
         offset: Offset.zero,
+        enableCopyId: true,
       );
       lastLayerId = duplicatedLayer.id;
 
