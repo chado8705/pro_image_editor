@@ -1,9 +1,11 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 
 import '/core/models/editor_configs/text_editor_configs.dart';
 import '/core/models/layers/text_layer.dart';
 import '../../../../features/text_editor/widgets/rounded_background_text/rounded_background_text.dart';
+import '../layer_text_span_hook.dart';
 
 /// A widget representing a text layer in the sticker editor.
 class LayerWidgetTextItem extends StatelessWidget {
@@ -67,6 +69,45 @@ class LayerWidgetTextItem extends StatelessWidget {
       finalStyle = style;
     }
 
+    // A host's own drawing of the text (see [LayerTextSpanHook]): laid out
+    // as rich text so it may hold widgets, with the same margin round it as
+    // the plain rendering's hit box, and the same hit report.
+    final hosted = LayerTextSpanHook.build?.call(
+      layer.text.toString(),
+      finalStyle,
+    );
+    if (hosted != null) {
+      final line = (TextPainter(
+        text: TextSpan(text: ' ', style: finalStyle),
+        textDirection: TextDirection.ltr,
+      )..layout()).preferredLineHeight;
+      return _HitReport(
+        onHit: _handleLayerHit,
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: line * 0.3,
+            vertical: line * 0.1,
+          ),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: maxTextWidth == null
+                  ? double.infinity
+                  : maxTextWidth * layer.scale,
+            ),
+            // RichText, not Text: the span carries its whole style, as the
+            // plain rendering's painter does, so nothing is merged in from
+            // the surrounding theme and the host can measure it exactly.
+            child: RichText(
+              text: hosted,
+              textAlign: layer.align,
+              textDirection:
+                  Directionality.maybeOf(context) ?? TextDirection.ltr,
+            ),
+          ),
+        ),
+      );
+    }
+
     return RoundedBackgroundText(
       enableHitBoxCorrection: true,
       maxTextWidth: maxTextWidth == null
@@ -85,5 +126,37 @@ class LayerWidgetTextItem extends StatelessWidget {
   void debugFillProperties(DiagnosticPropertiesBuilder properties) {
     super.debugFillProperties(properties);
     layer.debugFillProperties(properties);
+  }
+}
+
+/// Reports whether a pointer is over the hosted text, as the plain
+/// rendering's painter does from its own hit test.
+class _HitReport extends SingleChildRenderObjectWidget {
+  const _HitReport({required this.onHit, required super.child});
+  final void Function(bool hasHit) onHit;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderHitReport(onHit);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    covariant _RenderHitReport renderObject,
+  ) {
+    renderObject.onHit = onHit;
+  }
+}
+
+class _RenderHitReport extends RenderProxyBox {
+  _RenderHitReport(this.onHit);
+  void Function(bool hasHit) onHit;
+
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    final hit = size.contains(position);
+    onHit(hit);
+    if (hit) result.add(BoxHitTestEntry(this, position));
+    return hit;
   }
 }
