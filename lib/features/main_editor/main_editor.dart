@@ -1911,6 +1911,11 @@ class ProImageEditorState extends State<ProImageEditor>
       },
     );
 
+    // The page size the pen's view is handed, kept to bring its layers back
+    // to the editor's size if that has changed while it was open (below).
+    final Size openedImageSize =
+        widget.blankSize ?? sizesManager.decodedImageSize;
+
     PaintEditorResponse? result = await openPage<PaintEditorResponse>(
       PaintEditor.autoSource(
         key: paintEditor,
@@ -1952,6 +1957,20 @@ class ProImageEditorState extends State<ProImageEditor>
 
     if (result == null) return;
 
+    // THE PEN'S VIEW DRAWS AT THE SIZE IT WAS OPENED WITH. If the editor's
+    // area changed size while it was open (a tablet turned upright), the
+    // editor rescaled its own layers but every layer coming back from the
+    // pen's view is still in the old size's measure: a line made in landscape
+    // came back about three quarters as far from the page's centre after a
+    // turn upright, and one made upright went off the page on the turn back
+    // (the homeschool app, 2026-12-30). Bring them to the present size, as
+    // `recalculateLayerPosition` does for the editor's own.
+    final Size nowImageSize = widget.blankSize ?? sizesManager.decodedImageSize;
+    final double resized = openedImageSize.width > 0 && nowImageSize.width > 0
+        ? nowImageSize.width / openedImageSize.width
+        : 1;
+    final bool rescale = (resized - 1).abs() > 1e-6;
+
     // Deep-copy active layers ONCE, then build history entries incrementally.
     // This avoids the O(N²) cost of copyLayerList on every addLayer call.
     final runningLayers = _layerCopyManager.copyLayerList(activeLayers);
@@ -1982,6 +2001,11 @@ class ProImageEditorState extends State<ProImageEditor>
         enableCopyId: true,
       );
       lastLayerId = duplicatedLayer.id;
+      if (rescale) {
+        duplicatedLayer
+          ..scale *= resized
+          ..offset *= resized;
+      }
 
       if (oldIndex >= 0) {
         runningLayers.removeAt(oldIndex);
