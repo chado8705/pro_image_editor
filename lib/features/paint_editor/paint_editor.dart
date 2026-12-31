@@ -728,9 +728,19 @@ class PaintEditorState extends State<PaintEditor>
     });
 
     final copyManager = LayerCopyManager();
-    final exportedLayers = newLayers
-        .map((layer) => copyManager.copyLayer(layer) as PaintLayer)
-        .toList();
+    // A layer that is NOT a pen stroke and was put in while this view was
+    // open (the host app's typed character in a square of a grid) is handed
+    // back too, or it would show here and never be saved.
+    final openedWith = {
+      for (final layer in widget.initConfigs.layers ?? const <Layer>[]) layer.id,
+    };
+    final otherNew = activeHistory.layers.where(
+      (layer) => layer is! PaintLayer && !openedWith.contains(layer.id),
+    );
+    final exportedLayers = <Layer>[
+      ...newLayers.map((layer) => copyManager.copyLayer(layer)),
+      ...otherNew.map((layer) => copyManager.copyLayer(layer)),
+    ];
 
     return PaintEditorResponse(
       layers: exportedLayers,
